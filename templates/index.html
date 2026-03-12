@@ -1,0 +1,630 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ScraperPro – Article Reader</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Merriweather:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet" />
+  <style>
+    /* ── Reset & base ───────────────────────────────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:       #0d0f14;
+      --surface:  #13161e;
+      --card:     #181c27;
+      --border:   #242838;
+      --accent:   #6366f1;
+      --accent2:  #a855f7;
+      --text:     #e2e8f0;
+      --muted:    #64748b;
+      --success:  #22c55e;
+      --glow:     rgba(99,102,241,0.35);
+    }
+
+    body {
+      font-family: 'Inter', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    /* ── Animated background grid ───────────────────────────────────── */
+    body::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background-image:
+        linear-gradient(rgba(99,102,241,.04) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(99,102,241,.04) 1px, transparent 1px);
+      background-size: 40px 40px;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    /* ── Hero / header ──────────────────────────────────────────────── */
+    header {
+      position: relative;
+      z-index: 1;
+      text-align: center;
+      padding: 56px 24px 48px;
+    }
+
+    .logo-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: linear-gradient(135deg, var(--accent), var(--accent2));
+      color: #fff;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 2px;
+      text-transform: uppercase;
+      padding: 5px 14px;
+      border-radius: 999px;
+      margin-bottom: 20px;
+    }
+
+    h1 {
+      font-size: clamp(2rem, 5vw, 3.2rem);
+      font-weight: 700;
+      line-height: 1.15;
+      background: linear-gradient(135deg, #fff 30%, var(--accent));
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .subtitle {
+      color: var(--muted);
+      margin-top: 10px;
+      font-size: 1rem;
+    }
+
+    /* ── Search bar ─────────────────────────────────────────────────── */
+    .search-wrap {
+      position: relative;
+      z-index: 1;
+      max-width: 780px;
+      margin: 0 auto 60px;
+      padding: 0 20px;
+    }
+
+    .search-box {
+      display: flex;
+      align-items: center;
+      background: var(--surface);
+      border: 1.5px solid var(--border);
+      border-radius: 16px;
+      padding: 6px 6px 6px 20px;
+      gap: 10px;
+      transition: border-color .25s, box-shadow .25s;
+    }
+
+    .search-box:focus-within {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 4px var(--glow), 0 8px 32px rgba(0,0,0,.4);
+    }
+
+    .search-box input {
+      flex: 1;
+      background: none;
+      border: none;
+      outline: none;
+      color: var(--text);
+      font-size: 15px;
+      font-family: inherit;
+      padding: 10px 0;
+    }
+
+    .search-box input::placeholder { color: var(--muted); }
+
+    .btn-scrape {
+      background: linear-gradient(135deg, var(--accent), var(--accent2));
+      color: #fff;
+      border: none;
+      border-radius: 10px;
+      padding: 12px 26px;
+      font-size: 14px;
+      font-weight: 600;
+      font-family: inherit;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: opacity .2s, transform .15s;
+    }
+
+    .btn-scrape:hover { opacity: .9; transform: translateY(-1px); }
+    .btn-scrape:active { transform: translateY(0); }
+
+    /* ── Loader ─────────────────────────────────────────────────────── */
+    .loader-wrap {
+      display: none;
+      text-align: center;
+      padding: 80px 20px;
+      position: relative;
+      z-index: 1;
+    }
+
+    .spinner {
+      width: 52px; height: 52px;
+      border: 3px solid var(--border);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin .75s linear infinite;
+      margin: 0 auto 16px;
+    }
+
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .loader-wrap p { color: var(--muted); font-size: 14px; }
+
+    /* ── Result card ────────────────────────────────────────────────── */
+    #result {
+      display: none;
+      position: relative;
+      z-index: 1;
+      max-width: 860px;
+      margin: 0 auto 80px;
+      padding: 0 20px;
+      animation: fadeUp .5s ease both;
+    }
+
+    @keyframes fadeUp {
+      from { opacity:0; transform:translateY(24px); }
+      to   { opacity:1; transform:translateY(0); }
+    }
+
+    .article-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      overflow: hidden;
+      box-shadow: 0 24px 64px rgba(0,0,0,.5);
+    }
+
+    /* Hero image */
+    .hero-img {
+      width: 100%;
+      height: 320px;
+      object-fit: cover;
+      display: block;
+    }
+
+    .hero-img-placeholder {
+      width: 100%; height: 220px;
+      background: linear-gradient(135deg, #1a1d2e, #252840);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .hero-img-placeholder svg { opacity: .15; }
+
+    /* Meta tags */
+    .article-meta-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      padding: 22px 28px 0;
+    }
+
+    .pill {
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: .8px;
+      text-transform: uppercase;
+      padding: 4px 12px;
+      border-radius: 999px;
+    }
+
+    .pill-source {
+      background: rgba(99,102,241,.15);
+      color: var(--accent);
+      border: 1px solid rgba(99,102,241,.3);
+    }
+
+    .pill-date {
+      background: rgba(168,85,247,.12);
+      color: var(--accent2);
+      border: 1px solid rgba(168,85,247,.25);
+    }
+
+    .pill-author {
+      background: rgba(34,197,94,.1);
+      color: var(--success);
+      border: 1px solid rgba(34,197,94,.2);
+    }
+
+    /* Article title */
+    .article-title {
+      font-family: 'Merriweather', serif;
+      font-size: clamp(1.25rem, 3vw, 1.75rem);
+      font-weight: 700;
+      line-height: 1.4;
+      color: #fff;
+      padding: 18px 28px 0;
+    }
+
+    /* Divider */
+    .divider {
+      height: 1px;
+      background: var(--border);
+      margin: 22px 28px 0;
+    }
+
+    /* Description */
+    .article-desc {
+      font-size: 15px;
+      color: #94a3b8;
+      line-height: 1.7;
+      padding: 18px 28px 0;
+      font-style: italic;
+      border-left: 3px solid var(--accent);
+      margin: 16px 28px 0;
+      background: rgba(99,102,241,.05);
+      border-radius: 0 8px 8px 0;
+      padding: 14px 18px;
+    }
+
+    /* Content */
+    .article-body {
+      padding: 24px 28px 32px;
+    }
+
+    .content-label {
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 2px;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 18px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .content-label::after {
+      content: '';
+      flex: 1;
+      height: 1px;
+      background: var(--border);
+    }
+
+    .article-para {
+      font-family: 'Merriweather', serif;
+      font-size: 15.5px;
+      line-height: 1.85;
+      color: #cbd5e1;
+      margin-bottom: 18px;
+    }
+
+    .article-h2 {
+      font-family: 'Inter', sans-serif;
+      font-size: 18px;
+      font-weight: 700;
+      color: #fff;
+      margin: 30px 0 12px;
+      padding-left: 12px;
+      border-left: 3px solid var(--accent2);
+    }
+
+    .article-h3, .article-h4 {
+      font-family: 'Inter', sans-serif;
+      font-weight: 600;
+      color: var(--text);
+      margin: 22px 0 10px;
+    }
+
+    .article-h3 { font-size: 16px; }
+    .article-h4 { font-size: 15px; }
+
+    .article-li {
+      font-family: 'Merriweather', serif;
+      font-size: 15px;
+      line-height: 1.8;
+      color: #cbd5e1;
+      margin-bottom: 8px;
+      padding-left: 20px;
+      position: relative;
+    }
+
+    .article-li::before {
+      content: '';
+      position: absolute;
+      left: 0; top: 10px;
+      width: 6px; height: 6px;
+      background: var(--accent);
+      border-radius: 50%;
+    }
+
+    /* Source link */
+    .source-bar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 16px 28px;
+      border-top: 1px solid var(--border);
+      background: var(--surface);
+    }
+
+    .source-bar a {
+      color: var(--accent);
+      font-size: 13px;
+      text-decoration: none;
+      word-break: break-all;
+    }
+
+    .source-bar a:hover { text-decoration: underline; }
+
+    .source-bar span {
+      font-size: 11px;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      white-space: nowrap;
+    }
+
+    /* ── Google Docs action bar ─────────────────────────────────────── */
+    .gdocs-bar {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 14px 28px;
+      border-top: 1px solid var(--border);
+      background: rgba(16,185,129,.04);
+      flex-wrap: wrap;
+    }
+
+    .btn-gdocs {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: #fff;
+      color: #1a1a2e;
+      border: none;
+      border-radius: 10px;
+      padding: 10px 20px;
+      font-size: 13px;
+      font-weight: 700;
+      font-family: inherit;
+      cursor: pointer;
+      transition: opacity .2s, transform .15s, box-shadow .2s;
+      box-shadow: 0 2px 8px rgba(0,0,0,.25);
+    }
+
+    .btn-gdocs:hover  { opacity: .92; transform: translateY(-1px); box-shadow: 0 6px 20px rgba(0,0,0,.3); }
+    .btn-gdocs:active { transform: translateY(0); }
+    .btn-gdocs:disabled { opacity:.5; cursor:not-allowed; }
+
+    .gdocs-result {
+      font-size: 13px;
+      flex: 1;
+    }
+
+    .gdocs-link {
+      color: #34d399;
+      font-weight: 600;
+      text-decoration: none;
+      word-break: break-all;
+    }
+
+    .gdocs-link:hover { text-decoration: underline; }
+    .gdocs-err { color: #f87171; }
+
+    /* ── Error card ─────────────────────────────────────────────────── */
+    .error-card {
+      background: rgba(239,68,68,.08);
+      border: 1px solid rgba(239,68,68,.25);
+      border-radius: 16px;
+      padding: 28px 28px;
+      color: #fca5a5;
+      font-size: 15px;
+      text-align: center;
+    }
+
+    /* ── Responsive ─────────────────────────────────────────────────── */
+    @media (max-width: 540px) {
+      .article-meta-bar, .article-title,
+      .article-body, .source-bar { padding-left: 18px; padding-right: 18px; }
+      .article-desc { margin: 16px 18px 0; }
+      .divider { margin: 22px 18px 0; }
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="logo-badge">&#9881; ScraperPro</div>
+  <h1>Extract Any Article Instantly</h1>
+  <p class="subtitle">Paste a Navbharat Times or Times of India URL to read the full content.</p>
+</header>
+
+<div class="search-wrap">
+  <div class="search-box">
+    <svg width="18" height="18" fill="none" stroke="#64748b" stroke-width="2"
+         viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+    <input id="urlInput" type="url" placeholder="https://navbharattimes.indiatimes.com/..." autocomplete="off" />
+    <button class="btn-scrape" onclick="doScrape()">Scrape &rarr;</button>
+  </div>
+</div>
+
+<!-- Loader -->
+<div class="loader-wrap" id="loader">
+  <div class="spinner"></div>
+  <p>Fetching &amp; extracting article content…</p>
+</div>
+
+<!-- Result -->
+<div id="result"></div>
+
+<script>
+  // Pre-fill default URL
+  document.getElementById('urlInput').value =
+    'https://navbharattimes.indiatimes.com/state/rajasthan/jaipur/' +
+    'pravasi-rajasthani-diwas-in-jaipur-know-the-big-decisions-of-cm-bhajanlal-sharma/' +
+    'articleshow/125886043.cms';
+
+  // Allow Enter key
+  document.getElementById('urlInput').addEventListener('keydown', e => {
+    if (e.key === 'Enter') doScrape();
+  });
+
+  async function doScrape() {
+    const url = document.getElementById('urlInput').value.trim();
+    if (!url) return;
+
+    const loader = document.getElementById('loader');
+    const result = document.getElementById('result');
+
+    loader.style.display = 'block';
+    result.style.display = 'none';
+    result.innerHTML = '';
+
+    try {
+      const res = await fetch('/scrape', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url })
+      });
+      const data = await res.json();
+      loader.style.display = 'none';
+
+      if (data.error) {
+        result.innerHTML = `<div class="error-card">
+          <strong>Error:</strong> ${escHtml(data.error)}
+        </div>`;
+      } else {
+        result.innerHTML = buildCard(data);
+      }
+
+      result.style.display = 'block';
+      result.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } catch (err) {
+      loader.style.display = 'none';
+      result.innerHTML = `<div class="error-card">
+        <strong>Network Error:</strong> ${escHtml(err.message)}
+      </div>`;
+      result.style.display = 'block';
+    }
+  }
+
+  function buildCard(d) {
+    // Image
+    const imgHTML = d.image
+      ? `<img class="hero-img" src="${escHtml(d.image)}" alt="Article hero image"
+             onerror="this.style.display='none'" />`
+      : `<div class="hero-img-placeholder">
+           <svg width="80" height="80" fill="none" stroke="#fff" stroke-width="1.5" viewBox="0 0 24 24">
+             <rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/>
+             <polyline points="21 15 16 10 5 21"/>
+           </svg>
+         </div>`;
+
+    // Meta pills
+    let metaPills = '';
+    if (d.author) metaPills += `<span class="pill pill-author">&#9998; ${escHtml(d.author)}</span>`;
+    if (d.date)   metaPills += `<span class="pill pill-date">${escHtml(formatDate(d.date))}</span>`;
+    metaPills += `<span class="pill pill-source">NBT / ToI</span>`;
+
+    // Description block
+    const descHTML = d.description
+      ? `<div class="article-desc">${escHtml(d.description)}</div>`
+      : '';
+
+    // Content paragraphs
+    let bodyHTML = '';
+    if (d.paragraphs && d.paragraphs.length) {
+      d.paragraphs.forEach(p => {
+        const t = escHtml(p.text);
+        if      (p.tag === 'h2') bodyHTML += `<div class="article-h2">${t}</div>`;
+        else if (p.tag === 'h3') bodyHTML += `<div class="article-h3">${t}</div>`;
+        else if (p.tag === 'h4') bodyHTML += `<div class="article-h4">${t}</div>`;
+        else if (p.tag === 'li') bodyHTML += `<div class="article-li">${t}</div>`;
+        else                      bodyHTML += `<p class="article-para">${t}</p>`;
+      });
+    } else {
+      bodyHTML = `<p class="article-para" style="color:#64748b;font-style:italic">
+        No article body could be extracted. The page may render content via JavaScript.
+      </p>`;
+    }
+
+    // store article data for gdocs export
+    window._lastArticle = d;
+
+    return `
+    <div class="article-card">
+      ${imgHTML}
+      <div class="article-meta-bar">${metaPills}</div>
+      <h2 class="article-title">${escHtml(d.title)}</h2>
+      <div class="divider"></div>
+      ${descHTML}
+      <div class="article-body">
+        <div class="content-label">Full Article</div>
+        ${bodyHTML}
+      </div>
+      <div class="source-bar">
+        <span>Source</span>
+        <a href="${escHtml(d.url)}" target="_blank" rel="noopener">${escHtml(d.url)}</a>
+      </div>
+      <div class="gdocs-bar">
+        <button class="btn-gdocs" id="gdocsBtn" onclick="doExportGDocs()">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" stroke="#4285F4" stroke-width="2" stroke-linejoin="round"/>
+            <polyline points="14 2 14 8 20 8" stroke="#4285F4" stroke-width="2" stroke-linejoin="round"/>
+            <line x1="16" y1="13" x2="8" y2="13" stroke="#4285F4" stroke-width="2" stroke-linecap="round"/>
+            <line x1="16" y1="17" x2="8" y2="17" stroke="#4285F4" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+          Export to Google Docs
+        </button>
+        <div class="gdocs-result" id="gdocsResult"></div>
+      </div>
+    </div>`;
+  }
+
+  async function doExportGDocs() {
+    const btn = document.getElementById('gdocsBtn');
+    const res = document.getElementById('gdocsResult');
+    if (!window._lastArticle) return;
+    btn.disabled = true;
+    btn.textContent = 'Uploading...';
+    res.innerHTML = '';
+    try {
+      const r = await fetch('/export-gdocs', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(window._lastArticle)
+      });
+      const data = await r.json();
+      if (data.doc_url) {
+        res.innerHTML = `&#10003; Done! <a class="gdocs-link" href="${escHtml(data.doc_url)}" target="_blank" rel="noopener">Open Google Doc &rarr;</a>`;
+        btn.textContent = 'Exported!';
+      } else {
+        res.innerHTML = `<span class="gdocs-err">${escHtml(data.error || 'Unknown error')}</span>`;
+        btn.disabled = false;
+        btn.innerHTML = 'Retry Export';
+      }
+    } catch (e) {
+      res.innerHTML = `<span class="gdocs-err">${escHtml(e.message)}</span>`;
+      btn.disabled = false;
+      btn.textContent = 'Retry Export';
+    }
+  }
+
+  function escHtml(str) {
+    return String(str)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  function formatDate(raw) {
+    try {
+      const d = new Date(raw);
+      if (isNaN(d)) return raw;
+      return d.toLocaleDateString('en-IN', { day:'numeric', month:'long', year:'numeric' });
+    } catch { return raw; }
+  }
+</script>
+</body>
+</html>

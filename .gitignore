@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+credentials.json
+token.json
+debug_out.txt
+gdocs_out.txt
+output.txt
+article_raw.html
+.env
