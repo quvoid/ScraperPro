@@ -442,18 +442,22 @@
 </header>
 
 <div class="search-wrap">
-  <div class="search-box">
-    <svg width="18" height="18" fill="none" stroke="#64748b" stroke-width="2"
-         viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
-    <input id="urlInput" type="url" placeholder="https://navbharattimes.indiatimes.com/..." autocomplete="off" />
-    <button class="btn-scrape" onclick="doScrape()">Scrape &rarr;</button>
+  <div class="search-box" style="flex-direction: column; align-items: stretch; border-radius: 12px; padding: 10px;">
+    <textarea id="urlInput" rows="5" placeholder="Paste multiple URLs here (one per line)&#10;https://navbharattimes.indiatimes.com/...&#10;https://navbharattimes.indiatimes.com/..." style="width: 100%; border: none; outline: none; font-size: 15px; resize: vertical; margin-bottom: 10px;"></textarea>
+    <button class="btn-scrape" onclick="doBulkScrape()" style="align-self: flex-end; border-radius: 8px;">Bulk Scrape &amp; Export &rarr;</button>
   </div>
 </div>
 
 <!-- Loader -->
 <div class="loader-wrap" id="loader">
   <div class="spinner"></div>
-  <p>Fetching &amp; extracting article content…</p>
+  <p id="loaderText">Processing articles…</p>
+</div>
+
+<!-- Bulk Results Summary -->
+<div id="bulkSummary" style="margin: 20px auto; max-width: 800px; display: none;">
+  <h3 style="margin-bottom: 10px;">Bulk Processing Status</h3>
+  <div id="bulkStatusList" style="background: #fff; border-radius: 12px; box-shadow: 0 4px 20px rgba(0,0,0,0.06); padding: 15px;"></div>
 </div>
 
 <!-- Result -->
@@ -466,55 +470,102 @@
     'pravasi-rajasthani-diwas-in-jaipur-know-the-big-decisions-of-cm-bhajanlal-sharma/' +
     'articleshow/125886043.cms';
 
-  // Allow Enter key
-  document.getElementById('urlInput').addEventListener('keydown', e => {
-    if (e.key === 'Enter') doScrape();
-  });
-
-  async function doScrape() {
-    const url = document.getElementById('urlInput').value.trim();
-    if (!url) return;
+  async function doBulkScrape() {
+    const rawInput = document.getElementById('urlInput').value;
+    const urls = rawInput.split('\n').map(u => u.trim()).filter(u => u);
+    if (!urls.length) return;
 
     const loader = document.getElementById('loader');
+    const loaderText = document.getElementById('loaderText');
     const result = document.getElementById('result');
+    const bulkSummary = document.getElementById('bulkSummary');
+    const bulkStatusList = document.getElementById('bulkStatusList');
 
     loader.style.display = 'block';
     result.style.display = 'none';
+    bulkSummary.style.display = 'block';
     result.innerHTML = '';
+    bulkStatusList.innerHTML = '';
 
-    try {
-      const res = await fetch('/scrape', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url })
-      });
-      const data = await res.json();
-      loader.style.display = 'none';
-
-      if (data.error) {
-        result.innerHTML = `<div class="error-card">
-          <strong>Error:</strong> ${escHtml(data.error)}
-        </div>`;
-      } else {
-        result.innerHTML = buildCard(data);
-      }
-
-      result.style.display = 'block';
-      result.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    } catch (err) {
-      loader.style.display = 'none';
-      result.innerHTML = `<div class="error-card">
-        <strong>Network Error:</strong> ${escHtml(err.message)}
+    // Create status entries
+    const statusMap = {};
+    urls.forEach((url, i) => {
+      const id = 'status-' + i;
+      statusMap[url] = id;
+      bulkStatusList.innerHTML += `<div id="${id}" style="padding: 8px 0; border-bottom: 1px solid #eee; font-size: 14px; display: flex; align-items: center; gap: 10px;">
+        <span style="flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #64748b;">${escHtml(url)}</span>
+        <span class="badge" style="background: #e2e8f0; color: #475569; padding: 4px 8px; border-radius: 4px; font-size: 12px; font-weight: bold;">Pending</span>
       </div>`;
-      result.style.display = 'block';
+    });
+
+    for (let index = 0; index < urls.length; index++) {
+      const url = urls[index];
+      const statusId = statusMap[url];
+      const statusEl = document.getElementById(statusId);
+      const badge = statusEl.querySelector('.badge');
+
+      // 1. Scrape
+      loaderText.textContent = `[${index + 1}/${urls.length}] Scraping: ${url.substring(0, 40)}...`;
+      badge.textContent = 'Scraping...';
+      badge.style.background = '#fef08a';
+      badge.style.color = '#854d0e';
+
+      try {
+        const scrapeRes = await fetch('/scrape', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url })
+        });
+        const articleData = await scrapeRes.json();
+
+        if (articleData.error) {
+          badge.textContent = 'Scrape Failed';
+          badge.style.background = '#fecaca';
+          badge.style.color = '#991b1b';
+          result.innerHTML += `<div class="error-card" style="margin-bottom: 15px;"><strong>Failed (${escHtml(url)}):</strong> ${escHtml(articleData.error)}</div>`;
+          continue; // skip export
+        }
+
+        // Add to view
+        result.innerHTML += buildCard(articleData);
+
+        // 2. Export to GDocs
+        loaderText.textContent = `[${index + 1}/${urls.length}] Exporting to Docs: ${url.substring(0, 40)}...`;
+        badge.textContent = 'Exporting...';
+        badge.style.background = '#bfdbfe';
+        badge.style.color = '#1e3a8a';
+
+        const exportRes = await fetch('/export-gdocs', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(articleData)
+        });
+        const exportData = await exportRes.json();
+
+        if (exportData.doc_url) {
+          badge.innerHTML = `<a href="${escHtml(exportData.doc_url)}" target="_blank" style="color: #059669; text-decoration: none;">&#10003; Google Doc Created &rarr;</a>`;
+          badge.style.background = '#d1fae5';
+        } else {
+          badge.textContent = 'Export Failed';
+          badge.style.background = '#fecaca';
+          badge.style.color = '#991b1b';
+        }
+
+      } catch (err) {
+        badge.textContent = 'Network Error';
+        badge.style.background = '#fecaca';
+        badge.style.color = '#991b1b';
+      }
     }
+
+    loader.style.display = 'none';
+    result.style.display = 'block';
   }
 
   function buildCard(d) {
     // Image
     const imgHTML = d.image
-      ? `<img class="hero-img" src="${escHtml(d.image)}" alt="Article hero image"
-             onerror="this.style.display='none'" />`
+      ? `<img class="hero-img" src="${escHtml(d.image)}" alt="Article hero image" onerror="this.style.display='none'" />`
       : `<div class="hero-img-placeholder">
            <svg width="80" height="80" fill="none" stroke="#fff" stroke-width="1.5" viewBox="0 0 24 24">
              <rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/>
@@ -529,9 +580,7 @@
     metaPills += `<span class="pill pill-source">NBT / ToI</span>`;
 
     // Description block
-    const descHTML = d.description
-      ? `<div class="article-desc">${escHtml(d.description)}</div>`
-      : '';
+    const descHTML = d.description ? `<div class="article-desc">${escHtml(d.description)}</div>` : '';
 
     // Content paragraphs
     let bodyHTML = '';
@@ -542,19 +591,14 @@
         else if (p.tag === 'h3') bodyHTML += `<div class="article-h3">${t}</div>`;
         else if (p.tag === 'h4') bodyHTML += `<div class="article-h4">${t}</div>`;
         else if (p.tag === 'li') bodyHTML += `<div class="article-li">${t}</div>`;
-        else                      bodyHTML += `<p class="article-para">${t}</p>`;
+        else                     bodyHTML += `<p class="article-para">${t}</p>`;
       });
     } else {
-      bodyHTML = `<p class="article-para" style="color:#64748b;font-style:italic">
-        No article body could be extracted. The page may render content via JavaScript.
-      </p>`;
+      bodyHTML = `<p class="article-para" style="color:#64748b;font-style:italic">No article body could be extracted.</p>`;
     }
 
-    // store article data for gdocs export
-    window._lastArticle = d;
-
     return `
-    <div class="article-card">
+    <div class="article-card" style="margin-bottom: 30px;">
       ${imgHTML}
       <div class="article-meta-bar">${metaPills}</div>
       <h2 class="article-title">${escHtml(d.title)}</h2>
@@ -568,48 +612,7 @@
         <span>Source</span>
         <a href="${escHtml(d.url)}" target="_blank" rel="noopener">${escHtml(d.url)}</a>
       </div>
-      <div class="gdocs-bar">
-        <button class="btn-gdocs" id="gdocsBtn" onclick="doExportGDocs()">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
-            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" stroke="#4285F4" stroke-width="2" stroke-linejoin="round"/>
-            <polyline points="14 2 14 8 20 8" stroke="#4285F4" stroke-width="2" stroke-linejoin="round"/>
-            <line x1="16" y1="13" x2="8" y2="13" stroke="#4285F4" stroke-width="2" stroke-linecap="round"/>
-            <line x1="16" y1="17" x2="8" y2="17" stroke="#4285F4" stroke-width="2" stroke-linecap="round"/>
-          </svg>
-          Export to Google Docs
-        </button>
-        <div class="gdocs-result" id="gdocsResult"></div>
-      </div>
     </div>`;
-  }
-
-  async function doExportGDocs() {
-    const btn = document.getElementById('gdocsBtn');
-    const res = document.getElementById('gdocsResult');
-    if (!window._lastArticle) return;
-    btn.disabled = true;
-    btn.textContent = 'Uploading...';
-    res.innerHTML = '';
-    try {
-      const r = await fetch('/export-gdocs', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(window._lastArticle)
-      });
-      const data = await r.json();
-      if (data.doc_url) {
-        res.innerHTML = `&#10003; Done! <a class="gdocs-link" href="${escHtml(data.doc_url)}" target="_blank" rel="noopener">Open Google Doc &rarr;</a>`;
-        btn.textContent = 'Exported!';
-      } else {
-        res.innerHTML = `<span class="gdocs-err">${escHtml(data.error || 'Unknown error')}</span>`;
-        btn.disabled = false;
-        btn.innerHTML = 'Retry Export';
-      }
-    } catch (e) {
-      res.innerHTML = `<span class="gdocs-err">${escHtml(e.message)}</span>`;
-      btn.disabled = false;
-      btn.textContent = 'Retry Export';
-    }
   }
 
   function escHtml(str) {
